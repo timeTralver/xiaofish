@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Douyin Remote Bridge",
+  "version": "2.2.0",
+  "description": "Local bridge that lets a desktop widget control a background Douyin tab.",
+  "permissions": ["tabs", "scripting", "alarms", "debugger"],
+  "host_permissions": [
+    "*://*.douyin.com/*",
+    "*://*.iesdouyin.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

@@ -1,0 +1,23 @@
+# 本机运行时文件和个人设置
+/node.exe
+/temp/
+/*.log
+/window-size.json
+/show.flag
+
+# 历史重构备份与当前扩展架构不再使用的文件
+/.broken-*/
+/.failed-refactor-*/
+/.refactor-backup-*/
+/launcher.js
+/extension/content.js
+/extension/main.js
+/tests/background-smoke.js
+/tests/browser-smoke.js
+/tests/mock-player.html
+
+# 编辑器和系统文件
+/.idea/
+/.vscode/
+Thumbs.db
+desktop.ini
