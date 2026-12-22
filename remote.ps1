@@ -58,6 +58,7 @@ $IdleAlpha    = 0.06
 $script:Hover = @{}
 $script:Bound = $null
 $script:Pinned = $true
+$script:StartupEnabled = $false
 $script:IsPlaying = $true
 $script:OptimisticUntil = [DateTime]::MinValue
 # 刚启动/刚从托盘叫出来时先亮一会儿，否则窗口一出现就又淡没了，人会以为没启动成功
@@ -336,6 +337,35 @@ function Hide-Widget {
     }
 }
 
+function Get-StartupInfo([string]$folder) {
+    $linkPath = Join-Path $folder '小 Fish.lnk'
+    $info = @{ Path = $linkPath; Owned = $false; Enabled = $false; Exists = (Test-Path -LiteralPath $linkPath) }
+    if (-not $info.Exists) { return $info }
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($linkPath)
+    $info.Owned = ($link.Description -eq '小 Fish 开机自启动')
+    $expected = '"' + (Join-Path $script:AppDir '启动.vbs') + '"'
+    $info.Enabled = $info.Owned -and ($link.TargetPath -ieq (Join-Path $env:SystemRoot 'System32\wscript.exe')) -and ($link.Arguments -eq $expected)
+    return $info
+}
+
+function Set-StartupEnabled([bool]$enabled, [string]$folder) {
+    $info = Get-StartupInfo $folder
+    # 不覆盖或删除同名的其他快捷方式。
+    if ($info.Exists -and -not $info.Owned) { throw '启动文件夹中已有同名快捷方式，请先检查。' }
+    if ($enabled) {
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut($info.Path)
+        $link.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+        $link.Arguments = '"' + (Join-Path $script:AppDir '启动.vbs') + '"'
+        $link.WorkingDirectory = $script:AppDir
+        $link.Description = '小 Fish 开机自启动'
+        $link.Save()
+    } elseif ($info.Exists) {
+        Remove-Item -LiteralPath $info.Path -Force -ErrorAction Stop
+    }
+}
+
 function New-KeyButton([int]$x, [int]$y, [int]$w, [int]$h, [string]$kind) {
     $p = New-Object System.Windows.Forms.Panel
     $p.Name = $kind
@@ -376,6 +406,18 @@ function New-KeyButton([int]$x, [int]$y, [int]$w, [int]$h, [string]$kind) {
 
         $c = $IconColor
         if ($s.Name -eq 'pin' -and $script:Bound -ne $null -and $script:Bound.TopMost) { $c = $PinOn }
+        if ($s.Name -eq 'startup') {
+            if ($script:StartupEnabled) { $c = $PinOn }
+            $font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]([Math]::Max(5, $s.Height * 0.38)), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            $brush = New-Object System.Drawing.SolidBrush($c)
+            $format = New-Object System.Drawing.StringFormat
+            $format.Alignment = [System.Drawing.StringAlignment]::Center
+            $format.LineAlignment = [System.Drawing.StringAlignment]::Center
+            $e.Graphics.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+            $e.Graphics.DrawString('启', $font, $brush, (New-Object System.Drawing.RectangleF(0, 0, $s.Width, $s.Height)), $format)
+            $font.Dispose(); $brush.Dispose(); $format.Dispose()
+            return
+        }
         $ikind = $s.Name
         if ($s.Name -eq 'toggle') {
             if ($script:IsPlaying) { $ikind = 'pause' } else { $ikind = 'play' }
@@ -441,7 +483,7 @@ $form.Text = 'MediaRemote'
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::None
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'Manual'
-$form.Size = New-Object System.Drawing.Size(330, 54)
+$form.Size = New-Object System.Drawing.Size(360, 54)
 $form.BackColor = $BgColor
 $form.Opacity = 1.0
 $form.TopMost = $true
@@ -646,6 +688,8 @@ if (-not $SelfTest) {
         })
         $menu = New-Object System.Windows.Forms.ContextMenuStrip
         $miShow = $menu.Items.Add('显示窗口')
+        $script:StartupMenu = $menu.Items.Add('开机自启动')
+        $script:StartupMenu.Add_Click({ Toggle-Startup })
         $miExit = $menu.Items.Add('退出')
         $miShow.Add_Click({ Show-Widget })
         $miExit.Add_Click({
@@ -665,9 +709,31 @@ if (-not $SelfTest) {
 $btnPrev = New-KeyButton 120 11 35 32 'prev'
 $btnToggle = New-KeyButton 159 9 38 36 'toggle'
 $btnNext = New-KeyButton 201 11 35 32 'next'
-$btnPin = New-KeyButton 251 18 16 16 'pin'
-$btnMin = New-KeyButton 276 18 16 16 'min'
-$btnClose = New-KeyButton 301 18 16 16 'close'
+$btnStartup = New-KeyButton 249 14 24 24 'startup'
+$btnPin = New-KeyButton 281 18 16 16 'pin'
+$btnMin = New-KeyButton 306 18 16 16 'min'
+$btnClose = New-KeyButton 331 18 16 16 'close'
+$script:StartupFolder = [Environment]::GetFolderPath('Startup')
+$script:StartupTip = New-Object System.Windows.Forms.ToolTip
+function Refresh-StartupDisplay {
+    $script:StartupEnabled = (Get-StartupInfo $script:StartupFolder).Enabled
+    $label = if ($script:StartupEnabled) { '开机自启动：已开启（点击关闭）' } else { '开机自启动：已关闭（点击开启）' }
+    $script:StartupTip.SetToolTip($btnStartup, $label)
+    if ($null -ne $script:StartupMenu) { $script:StartupMenu.Checked = $script:StartupEnabled }
+    $btnStartup.Invalidate()
+}
+function Toggle-Startup {
+    try {
+        Refresh-StartupDisplay
+        Set-StartupEnabled (-not $script:StartupEnabled) $script:StartupFolder
+        Refresh-StartupDisplay
+    } catch {
+        Write-UiLog ('STARTUP ERROR ' + $_.Exception.Message)
+        [void][System.Windows.Forms.MessageBox]::Show('无法修改开机自启动：' + $_.Exception.Message, '小 Fish', 'OK', 'Warning')
+    }
+}
+try { Refresh-StartupDisplay } catch { Write-UiLog ('STARTUP READ ERROR ' + $_.Exception.Message) }
+$btnStartup.Add_Click({ Toggle-Startup })
 
 $btnPrev.Add_Click({ Invoke-Remote 'prev' | Out-Null })
 $btnToggle.Add_Click({
@@ -692,7 +758,7 @@ $btnClose.Add_Click({
     $form.Close()
 })
 
-$form.Controls.AddRange(@($btnPrev, $btnToggle, $btnNext, $btnPin, $btnMin, $btnClose))
+$form.Controls.AddRange(@($btnPrev, $btnToggle, $btnNext, $btnStartup, $btnPin, $btnMin, $btnClose))
 # 根据系统缩放调整布局，由应用直接以实际像素绘制，避免系统拉伸导致文字和图标模糊。
 $screenGraphics = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
 $script:DisplayScale = $screenGraphics.DpiX / 96.0
@@ -705,13 +771,13 @@ $script:BaseHeight = $form.Height
 $script:BaseFontSize = $hotkeyLabel.Font.Size
 $script:WidgetFonts = @{}
 $script:BaseBounds = @{}
-foreach ($control in @($btnPrev, $btnToggle, $btnNext, $btnPin, $btnMin, $btnClose, $hotkeyLabel)) {
+foreach ($control in @($btnPrev, $btnToggle, $btnNext, $btnStartup, $btnPin, $btnMin, $btnClose, $hotkeyLabel)) {
     $script:BaseBounds[$control] = $control.Bounds
 }
 function Update-WidgetLayout {
     if ($form.ClientSize.Width -lt 20 -or $form.ClientSize.Height -lt 20) { return }
     $factor = $form.Width / [double]$script:BaseWidth
-    foreach ($control in @($btnPrev, $btnToggle, $btnNext, $btnPin, $btnMin, $btnClose, $hotkeyLabel)) {
+    foreach ($control in @($btnPrev, $btnToggle, $btnNext, $btnStartup, $btnPin, $btnMin, $btnClose, $hotkeyLabel)) {
         $rect = $script:BaseBounds[$control]
         $control.SetBounds([int]($rect.X * $factor), [int]($rect.Y * $factor), [int]($rect.Width * $factor), [int]($rect.Height * $factor))
     }
