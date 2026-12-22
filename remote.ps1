@@ -408,7 +408,7 @@ function New-KeyButton([int]$x, [int]$y, [int]$w, [int]$h, [string]$kind) {
         if ($s.Name -eq 'pin' -and $script:Bound -ne $null -and $script:Bound.TopMost) { $c = $PinOn }
         if ($s.Name -eq 'startup') {
             if ($script:StartupEnabled) { $c = $PinOn }
-            $font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]([Math]::Max(5, $s.Height * 0.38)), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+            $font = New-Object System.Drawing.Font('Microsoft YaHei UI', [single]([Math]::Max(8.5, $s.Height * 0.65)), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
             $brush = New-Object System.Drawing.SolidBrush($c)
             $format = New-Object System.Drawing.StringFormat
             $format.Alignment = [System.Drawing.StringAlignment]::Center
